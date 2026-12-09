@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B6E8C">
+<title>شکار ترافیک</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --bg: #e9eef2; --panel: #ffffff; --ink: #0e1a24; --muted: #5a6b7b; --line: #e0e7ed;
+    --chip: #eef2f5; --seg-on: #ffffff; --accent: #0b6e8c; --accent-ink: #ffffff;
+    --ok: #1fa45b; --mid: #e89b00; --bad: #e03a3e;
+    --ok-t: #12804a; --mid-t: #a56300; --bad-t: #c62828;
+    --shadow: 0 -10px 40px rgba(14, 26, 36, .18);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c1319; --panel: #16202a; --ink: #eaf1f7; --muted: #92a3b3; --line: #263340;
+      --chip: #1f2b36; --seg-on: #2e3e4d; --accent: #4cc3e0; --accent-ink: #06222b;
+      --ok: #34c27a; --mid: #ffb826; --bad: #ff5a5f;
+      --ok-t: #4ddc93; --mid-t: #ffc94d; --bad-t: #ff7b7f;
+      --shadow: 0 -10px 40px rgba(0, 0, 0, .5);
+    }
+    .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.9); }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: "Vazirmatn", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: var(--bg); color: var(--ink); overflow: hidden; }
+  button { font-family: inherit; color: inherit; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---------- نقشه ---------- */
+  #map { position: absolute; top: 0; left: 0; right: 0; bottom: 330px; direction: ltr; background: var(--bg); }
+  .leaflet-top.leaflet-left { top: calc(env(safe-area-inset-top, 0px) + 62px); }
+  .leaflet-bar { border: 0 !important; box-shadow: 0 2px 12px rgba(14,26,36,.22) !important; border-radius: 14px; overflow: hidden; }
+  .leaflet-bar a { width: 40px !important; height: 40px !important; line-height: 40px !important; background: var(--panel) !important; color: var(--ink) !important; border-bottom-color: var(--line) !important; }
+  .me { position: relative; width: 22px; height: 22px; }
+  .me::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; background: var(--accent); opacity: .22; animation: ping 2.4s ease-out infinite; }
+  .me i { position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.4); }
+  @keyframes ping { 0% { transform: scale(.4); opacity: .45; } 100% { transform: scale(1.3); opacity: 0; } }
+
+  /* ---------- نوار بالا ---------- */
+  .topbar { position: absolute; z-index: 800; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
+    padding: 8px 14px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 88%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: 0 2px 14px rgba(14,26,36,.2); font-size: 13px; white-space: nowrap; }
+  .topbar b { font-weight: 800; }
+  .topbar .mode { color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .topbar.live .dot { background: var(--ok); box-shadow: 0 0 0 0 var(--ok); animation: pulse 2s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } 80%, 100% { box-shadow: 0 0 0 8px transparent; } }
+
+  /* ---------- دکمه‌های شناور ---------- */
+  .fab { position: absolute; z-index: 800; top: calc(env(safe-area-inset-top, 0px) + 12px); inset-inline-start: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .fab button { width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--panel); color: var(--ink); display: grid; place-items: center; cursor: pointer; box-shadow: 0 2px 12px rgba(14,26,36,.22); }
+  .fab button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .fab button:disabled { opacity: .55; cursor: default; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin, .me::before, .topbar.live .dot { animation: none; } }
+
+  /* ---------- پنل پایین ---------- */
+  .sheet { --st: var(--muted); --st-t: var(--muted);
+    position: absolute; z-index: 900; inset-inline: 0; bottom: 0; max-height: 62vh; overflow-y: auto; overscroll-behavior: contain;
+    padding: 6px 16px calc(env(safe-area-inset-bottom, 0px) + 14px); background: var(--panel); border-radius: 28px 28px 0 0; box-shadow: var(--shadow); max-width: 560px; margin-inline: auto; }
+  .sheet[data-st="ok"] { --st: var(--ok); --st-t: var(--ok-t); }
+  .sheet[data-st="mid"] { --st: var(--mid); --st-t: var(--mid-t); }
+  .sheet[data-st="bad"] { --st: var(--bad); --st-t: var(--bad-t); }
+  .prog { position: absolute; top: 0; inset-inline: 0; height: 3px; overflow: hidden; opacity: 0; transition: opacity .2s; }
+  .prog::after { content: ""; position: absolute; top: 0; height: 100%; width: 40%; background: var(--accent); border-radius: 3px; animation: slide 1.1s ease-in-out infinite; }
+  .sheet.busy .prog { opacity: 1; }
+  @keyframes slide { 0% { left: -40%; } 100% { left: 100%; } }
+  .grab { display: block; width: 100%; padding: 8px 0 10px; border: 0; background: transparent; cursor: pointer; }
+  .grab::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 0 auto; }
+
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 16px; background: color-mix(in srgb, var(--st) 11%, var(--panel)); border: 1px solid color-mix(in srgb, var(--st) 24%, var(--line)); }
+  .head h1 { margin: 0; font-size: 18px; line-height: 1.6; font-weight: 800; color: var(--st-t); }
+  .head .stamp { font-size: 11.5px; color: var(--muted); text-align: end; line-height: 1.7; }
+
+  .rhint { margin-top: 16px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 9%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); font-size: 12.5px; line-height: 1.9; color: var(--muted); }
+  .rhint b { display: block; color: var(--ink); font-size: 13.5px; font-weight: 700; }
+  .rhint + .seg { margin-top: 8px; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-top: 12px; padding: 4px; border-radius: 16px; background: var(--chip); }
+  .seg button { padding: 10px 2px; min-height: 40px; border: 0; border-radius: 12px; background: transparent; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); font-weight: 700; box-shadow: 0 1px 4px rgba(14,26,36,.18); }
+  .custom { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .custom input { flex: 1; min-width: 0; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; font-size: 15px; direction: ltr; text-align: center; }
+  .custom button { padding: 10px 18px; border-radius: 12px; border: 0; background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 700; cursor: pointer; }
+
+  .bar { display: flex; gap: 3px; height: 10px; margin: 14px 0 10px; }
+  .bar span { display: block; min-width: 0; border-radius: 6px; transition: width .5s; }
+  .bar .track { flex: 1; background: var(--line); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { padding: 8px 10px; border-radius: 14px; background: var(--chip); }
+  .stat span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .stat i { width: 8px; height: 8px; border-radius: 50%; }
+  .stat b { display: block; margin-top: 2px; font-size: 18px; font-weight: 800; }
+
+  .heavy { margin-top: 14px; }
+  .hd { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .heavy h2 { margin: 0 0 8px; font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .heavy h2 .cnt { margin-inline-start: auto; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--bad) 14%, var(--panel)); color: var(--bad-t); }
+  #heavyList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  #heavyList button { width: 100%; text-align: start; display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 18px; cursor: pointer;
+    background: color-mix(in srgb, var(--bad) 7%, var(--panel)); border: 1px solid color-mix(in srgb, var(--bad) 22%, var(--line)); }
+  #heavyList .ico { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--bad); color: #fff; }
+  #heavyList .nm { font-weight: 700; font-size: 14.5px; line-height: 1.6; }
+  #heavyList .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  #heavyList .dist { text-align: center; min-width: 54px; }
+  #heavyList .dist b { display: block; font-size: 16px; font-weight: 800; color: var(--bad-t); line-height: 1.3; }
+  #heavyList .dist small { font-size: 11px; color: var(--muted); }
+  #heavyList .empty { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 18px; background: var(--chip); font-size: 13.5px; color: var(--muted); }
+  #heavyList .empty.good { background: color-mix(in srgb, var(--ok) 10%, var(--panel)); color: var(--ok-t); font-weight: 500; }
+  #heavyList .empty .ico { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: #fff; flex: none; }
+
+  .mid .cnt { background: color-mix(in srgb, var(--mid) 16%, var(--panel)) !important; color: var(--mid-t) !important; }
+  #midList { list-style: none; margin: 0; padding: 0; }
+  #midList button { width: 100%; text-align: start; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 10px 4px; background: transparent; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  #midList li:last-child button { border-bottom: 0; }
+  #midList .nm { font-weight: 500; font-size: 14px; line-height: 1.6; }
+  #midList .nm::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--mid); margin-inline-end: 8px; }
+  #midList .sub { font-size: 12px; color: var(--muted); margin-inline-start: 16px; }
+  #midList .d { font-size: 13px; font-weight: 700; color: var(--mid-t); white-space: nowrap; }
+  #midList li.more button { display: block; text-align: center; color: var(--accent); font-weight: 700; font-size: 13px; border-bottom: 0; }
+  #midList .empty { padding: 8px 4px; font-size: 13px; color: var(--muted); }
+  .meta { margin-top: 14px; font-size: 11.5px; color: var(--muted); line-height: 1.9; }
+  .meta a { color: inherit; }
+  .msg { margin-top: 12px; padding: 12px 14px; border-radius: 16px; font-size: 13.5px; line-height: 1.9; background: color-mix(in srgb, var(--bad) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line)); }
+  .msg.info { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  .msg code { direction: ltr; unicode-bidi: embed; font-size: 12px; }
+  .msg ol { margin: 6px 0 0; padding-inline-start: 20px; }
+  .act { display: grid; gap: 8px; margin-top: 12px; }
+  .btn { padding: 13px 12px; min-height: 48px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); font-size: 14.5px; font-weight: 700; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { border-color: transparent; background: var(--chip); font-weight: 500; }
+  .sheet.compact .rhint, .sheet.compact .seg, .sheet.compact .custom, .sheet.compact .bar, .sheet.compact .stats, .sheet.compact .meta { display: none !important; }
+
+  /* ---------- صفحه دسترسی‌ها ---------- */
+  .gate { position: fixed; inset: 0; z-index: 1500; background: rgba(8, 16, 24, .6); display: flex; align-items: flex-end; justify-content: center; padding: 12px; }
+  .gate .card { background: var(--panel); border-radius: 28px; padding: 22px 20px calc(env(safe-area-inset-bottom, 0px) + 18px); width: 100%; max-width: 520px; max-height: 94vh; overflow-y: auto; }
+  .gate .art { width: 96px; height: 96px; margin: 0 auto 8px; display: block; color: var(--accent); }
+  .gate h2 { margin: 0 0 6px; font-size: 21px; font-weight: 800; text-align: center; }
+  .gate p { margin: 0 0 14px; font-size: 13.5px; color: var(--muted); line-height: 1.9; text-align: center; }
+  .perm { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; padding: 12px; margin-bottom: 8px; border-radius: 18px; background: var(--chip); }
+  .perm .pi { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--panel); color: var(--accent); }
+  .perm b { font-size: 14.5px; }
+  .perm small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.7; }
+  .pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--panel); color: var(--muted); white-space: nowrap; }
+  .pill.ok { color: var(--ok-t); } .pill.bad { color: var(--bad-t); } .pill.warn { color: var(--mid-t); }
+  /* حالت انتخاب موقعیت: فقط نقشه دیده می‌شود */
+  .pickbar { display: none; position: absolute; z-index: 850; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; right: 12px; margin-inline: auto; max-width: 480px;
+    align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 20px; background: var(--panel); box-shadow: 0 4px 18px rgba(14,26,36,.28); font-size: 14px; font-weight: 700; }
+  .pickbar .ic { color: var(--accent); }
+  .pickbar span { flex: 1; line-height: 1.7; }
+  .pickbar button { padding: 9px 16px; border-radius: 14px; border: 0; background: var(--chip); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+  body.picking .pickbar { display: flex; }
+  body.picking .sheet, body.picking .fab, body.picking .topbar { display: none; }
+  body.picking #map { cursor: crosshair; }
+  body.picking .leaflet-top.leaflet-left { top: calc(env(safe-area-inset-top, 0px) + 76px); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 1 0-2.2 5.6"/><path d="M20.5 4v7.5H13"/></symbol>
+  <symbol id="i-road" viewBox="0 0 24 24"><path d="M8.5 3 5 21M15.5 3 19 21M12 4.5v3M12 10.5v3M12 16.5v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="3"/><path d="M10.5 18.5h3"/></symbol>
+</svg>
+
+<div id="map" aria-label="نقشه ترافیک"></div>
+
+<header class="topbar" id="topbar">
+  <span class="dot"></span><b>شکار ترافیک</b><span class="mode" id="modeTxt">در حال آماده‌سازی</span>
+</header>
+
+<div class="fab">
+  <button id="btnLocate" title="موقعیت من" aria-label="موقعیت من و دنبال‌کردن" aria-pressed="true"><svg class="ic"><use href="#i-locate"/></svg></button>
+  <button id="btnPick" title="انتخاب روی نقشه" aria-label="انتخاب موقعیت روی نقشه"><svg class="ic"><use href="#i-pin"/></svg></button>
+  <button id="btnRefresh" title="به‌روزرسانی" aria-label="به‌روزرسانی"><svg class="ic"><use href="#i-refresh"/></svg></button>
+</div>
+
+<div class="pickbar" id="pickbar" role="status">
+  <svg class="ic"><use href="#i-pin"/></svg>
+  <span>روی نقشه ضربه بزنید تا موقعیت انتخاب شود</span>
+  <button id="pickCancel">انصراف</button>
+</div>
+
+<section class="sheet" id="sheet" aria-live="polite">
+  <div class="prog"></div>
+  <button class="grab" id="btnFold" aria-label="جمع‌کردن یا باز کردن پنل"></button>
+
+  <div class="head">
+    <h1 id="title">در حال آماده‌سازی…</h1>
+    <div class="stamp" id="stamp"></div>
+  </div>
+
+  <div class="msg hidden" id="msg"></div>
+
+  <div class="heavy">
+    <h2><span class="hd" style="background:var(--bad)"></span>ترافیک سنگین نزدیک شما <span class="cnt hidden" id="heavyCount"></span></h2>
+    <ul id="heavyList"></ul>
+  </div>
+
+  <div class="heavy mid hidden" id="midBox">
+    <h2><span class="hd" style="background:var(--mid)"></span>ترافیک نیمه‌سنگین <span class="cnt hidden" id="midCount"></span></h2>
+    <ul id="midList"></ul>
+  </div>
+
+  <div class="rhint" id="rhint" aria-live="polite">
+    <b id="rhintTitle">محدوده بررسی: شعاع ۱ کیلومتر دور شما</b>
+    ترافیک‌های بالا فقط در همین شعاع نمایش داده می‌شوند. برای دیدن محدوده بزرگ‌تر یا کوچک‌تر، شعاع را تغییر دهید؛ نقشه و لیست‌ها خودکار به‌روز می‌شوند.
+  </div>
+  <div class="seg" id="chips" role="group" aria-label="شعاع بررسی">
+    <button data-r="1000">۱ کیلومتر</button>
+    <button data-r="2000">۲ کیلومتر</button>
+    <button data-r="3000">۳ کیلومتر</button>
+    <button data-r="custom">دلخواه</button>
+  </div>
+  <div class="custom hidden" id="customBox">
+    <input id="customKm" type="text" inputmode="decimal" placeholder="مثلاً 1.5" aria-label="شعاع به کیلومتر">
+    <span>کیلومتر</span>
+    <button id="customApply">اعمال</button>
+  </div>
+
+  <div class="bar" id="bar" aria-hidden="true">
+    <span id="bOk" style="background:var(--ok);width:0"></span>
+    <span id="bMid" style="background:var(--mid);width:0"></span>
+    <span id="bBad" style="background:var(--bad);width:0"></span>
+    <span class="track"></span>
+  </div>
+  <div class="stats">
+    <div class="stat"><span><i style="background:var(--ok)"></i>روان</span><b id="pOk">–</b></div>
+    <div class="stat"><span><i style="background:var(--mid)"></i>نیمه‌سنگین</span><b id="pMid">–</b></div>
+    <div class="stat"><span><i style="background:var(--bad)"></i>سنگین</span><b id="pBad">–</b></div>
+  </div>
+
+  <div class="meta" id="meta">وضعیت از روی سرعت مسیرها در شعاع انتخاب‌شده، با سرویس مسیریابی نشان، تخمین زده می‌شود. نقشه © OpenStreetMap</div>
+</section>
+
+<div class="gate hidden" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="card">
+    <svg class="art" viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="48" cy="48" r="44" opacity=".18"/><circle cx="48" cy="48" r="32" opacity=".35"/>
+      <path d="M48 70s15-13 15-25a15 15 0 1 0-30 0c0 12 15 25 15 25z"/><circle cx="48" cy="44" r="5.5"/>
+    </svg>
+    <h2 id="gateTitle">برای شروع، موقعیت شما لازم است</h2>
+    <p>«شکار ترافیک» معابر پرترافیک اطراف شما را پیدا می‌کند و با حرکت شما خودکار به‌روز می‌شود.</p>
+    <div class="perm">
+      <span class="pi"><svg class="ic"><use href="#i-locate"/></svg></span>
+      <div><b>موقعیت مکانی</b><small>لازم · پیداکردن مرکز بررسی و دنبال‌کردن حرکت شما</small></div>
+      <span class="pill" id="pillLoc">–</span>
+    </div>
+    <div class="perm">
+      <span class="pi"><svg class="ic"><use href="#i-phone"/></svg></span>
+      <div><b>روشن‌ماندن صفحه</b><small>اختیاری · هنگام رانندگی صفحه خاموش نشود</small></div>
+      <span class="pill" id="pillWake">–</span>
+    </div>
+    <div class="msg hidden" id="gateHelp"></div>
+    <div class="act">
+      <button class="btn primary" id="gateGo">اجازه و شروع</button>
+      <button class="btn ghost" id="gateSkip">انتخاب موقعیت روی نقشه</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ============ تنظیمات ============ */
+const NESHAN_SERVICE_KEY = "";   // برای انتشار عمومی خالی بماند؛ کلید روی Worker نگه‌داری می‌شود
+// آدرس Worker کلادفلر (بعد از ساخت Worker اینجا بنویسید). مثال: https://shekar-proxy.your-name.workers.dev
+const PROXY_URL = "https://YOUR-WORKER.workers.dev";
+const DEFAULT_RADIUS_M = 1000;
+const MIN_RADIUS_M = 300, MAX_RADIUS_M = 5000;
+const sampleCount = r => (r <= 2000 ? 8 : 12);   // تعداد مسیرهای نمونه
+const REFRESH_SEC = 120;           // رفرش دوره‌ای
+const MOVE_REFRESH_M = 150;        // با جابه‌جایی بیش از این مقدار، خودکار دوباره بررسی می‌شود
+const MOVE_MIN_INTERVAL_MS = 30000;// حداقل فاصله بین دو بررسی خودکار
+const REQUEST_TIMEOUT_MS = 12000;
+const MIN_STEP_M = 20;
+const HEAVY_MIN_LEN_M = 40;
+const SPEED = { heavy: 12, medium: 25 };   // km/h
+const MID_MIN_LEN_M = 60;          // معابر نیمه‌سنگین کوتاه‌تر از این در لیست نمی‌آیند
+const COLORS = { ok: "#1fa45b", mid: "#e89b00", bad: "#e03a3e", none: "#8893a0" };
+
+/* ============ ابزارهای ریاضی ============ */
+const R_EARTH = 6371000;
+const toRad = d => d * Math.PI / 180;
+const toDeg = r => r * 180 / Math.PI;
+const faNum = n => Number(n).toLocaleString("fa-IR");
+
+function haversine(a, b) {
+  const dLat = toRad(b[0] - a[0]), dLng = toRad(b[1] - a[1]);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.sqrt(s));
+}
+function destinationPoint(lat, lng, bearingDeg, distM) {
+  const d = distM / R_EARTH, t = toRad(bearingDeg), p1 = toRad(lat), l1 = toRad(lng);
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t));
+  const l2 = l1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [toDeg(p2), ((toDeg(l2) + 540) % 360) - 180];
+}
+// decode پلی‌لاین (الگوریتم Google، دقت ۵) → [[lat,lng],...]
+function decodePolyline(str) {
+  const out = [];
+  if (typeof str !== "string") return out;
+  let i = 0, lat = 0, lng = 0;
+  while (i < str.length) {
+    let b, shift = 0, result = 0;
+    do { b = str.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32 && i <= str.length);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+    shift = 0; result = 0;
+    do { b = str.charCodeAt(i++) - 63; result |= (b & 31) << shift; shift += 5; } while (b >= 32 && i <= str.length);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+    out.push([lat / 1e5, lng / 1e5]);
+  }
+  return out;
+}
+const num = v => (typeof v === "number" && isFinite(v) ? v : (typeof v === "string" && isFinite(parseFloat(v)) ? parseFloat(v) : NaN));
+const classify = kmh => kmh < SPEED.heavy ? "bad" : kmh < SPEED.medium ? "mid" : "ok";
+const distParts = m => m < 1000 ? [faNum(Math.max(10, Math.round(m / 10) * 10)), "متر"] : [faNum(+(m / 1000).toFixed(1)), "کیلومتر"];
+const fmtDist = m => distParts(m).join(" ");
+
+/* ============ وضعیت برنامه ============ */
+const $ = id => document.getElementById(id);
+const state = {
+  radius: DEFAULT_RADIUS_M, pending: false, map: null, user: null, marker: null, circle: null, layer: null,
+  busy: false, timer: null, pickMode: false, watchId: null, firstFix: true, follow: true, manual: false,
+  lastPos: null, lastRefreshAt: 0, heavy: [], mid: [], showAllMid: false, heavyState: "none", perm: "unknown", wake: null, wakeWanted: false
+};
+
+function setMsg(html, info) {
+  const el = $("msg");
+  if (!html) { el.classList.add("hidden"); el.textContent = ""; return; }
+  el.className = "msg" + (info ? " info" : "");
+  el.innerHTML = html;
+}
+function setBusy(b) {
+  state.busy = b;
+  $("btnRefresh").disabled = b;
+  $("btnRefresh").firstElementChild.classList.toggle("spin", b);
+  $("sheet").classList.toggle("busy", b);
+}
+function setStatus(cls) { $("sheet").dataset.st = cls || ""; }
+function setFollow(v) { state.follow = v; $("btnLocate").setAttribute("aria-pressed", String(v)); }
+function updateMode() {
+  const live = state.watchId !== null && !state.manual;
+  $("topbar").classList.toggle("live", live && !state.firstFix);
+  $("modeTxt").textContent = state.manual ? "· موقعیت انتخابی" : live ? (state.firstFix ? "· در حال یافتن موقعیت" : "· زنده") : (state.user ? "· آخرین موقعیت" : "· بدون موقعیت");
+}
+
+/* ============ نقشه ============ */
+function initMap() {
+  state.map = L.map("map", { zoomControl: false, attributionControl: false }).setView([35.6892, 51.389], 14);
+  L.control.zoom({ position: "topleft" }).addTo(state.map);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(state.map);
+  state.layer = L.layerGroup().addTo(state.map);
+  state.map.on("dragstart", () => setFollow(false));
+  state.map.on("click", e => {
+    if (state.pickMode) {
+      setPicking(false);
+      setMsg("");
+      setUser([e.latlng.lat, e.latlng.lng], true);
+    }
+  });
+  // نقشه زیر گوشه‌های گرد پنل ادامه پیدا می‌کند
+  const sheet = $("sheet");
+  const fit = () => { $("map").style.bottom = Math.max(0, sheet.offsetHeight - 28) + "px"; state.map.invalidateSize(); };
+  if ("ResizeObserver" in window) new ResizeObserver(fit).observe(sheet);
+  window.addEventListener("resize", fit);
+  state.fit = fit;
+  fit();
+}
+function fitCircle() {
+  if (state.circle) state.map.fitBounds(state.circle.getBounds(), { padding: [24, 24] });
+}
+const meIcon = () => L.divIcon({ className: "", html: '<div class="me"><i></i></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
+function setUser(pos, fromPick) {
+  state.user = pos;
+  if (state.marker) state.marker.remove();
+  if (state.circle) state.circle.remove();
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#0b6e8c";
+  state.circle = L.circle(pos, { radius: state.radius, color: accent, weight: 2, dashArray: "3 7", lineCap: "round", fillColor: accent, fillOpacity: 0.06, interactive: false }).addTo(state.map);
+  state.marker = L.marker(pos, { icon: meIcon(), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(state.map);
+  if (fromPick) { stopTracking(); state.manual = true; setFollow(false); updateMode(); }
+  state.map.invalidateSize();
+  fitCircle();
+  renderHeavy();
+  refresh();
+}
+function moveUser(pos) {
+  state.user = pos;
+  state.marker.setLatLng(pos);
+  state.circle.setLatLng(pos);
+  if (state.follow) state.map.panTo(pos, { animate: true, duration: 0.5 });
+  renderHeavy();
+  const moved = state.lastPos ? haversine(state.lastPos, pos) : Infinity;
+  if (moved >= MOVE_REFRESH_M && Date.now() - state.lastRefreshAt >= MOVE_MIN_INTERVAL_MS && !state.busy) refresh();
+}
+
+/* ============ دسترسی‌ها و موقعیت ============ */
+function permHelp(code) {
+  if (code === 1) {
+    return "<b>دسترسی به موقعیت بسته است.</b> مرورگر اجازه نمی‌دهد صفحه تنظیمات گوشی را مستقیم باز کند، پس این مراحل را انجام دهید:<ol>" +
+      "<li>روی آیکن ⓘ کنار آدرس بالای صفحه بزنید.</li>" +
+      "<li>«مجوزها» ← «موقعیت مکانی» ← «اجازه»</li>" +
+      "<li>اگر گزینه‌ای نبود: منوی ⋮ مرورگر ← تنظیمات ← تنظیمات سایت ← موقعیت مکانی</li></ol>" +
+      "بعد از اجازه‌دادن، برنامه خودش ادامه می‌دهد.";
+  }
+  if (code === 2) return "<b>موقعیت‌یاب گوشی خاموش است یا سیگنال ندارد.</b> نوار اعلان‌ها را پایین بکشید، «موقعیت مکانی» (Location) را روشن کنید و دوباره تلاش کنید.";
+  if (code === 3) return "<b>یافتن موقعیت بیش از حد طول کشید.</b> مطمئن شوید موقعیت‌یاب گوشی روشن است و دوباره تلاش کنید.";
+  return "مرورگر شما موقعیت‌یابی را پشتیبانی نمی‌کند.";
+}
+function updateGate() {
+  const pl = $("pillLoc");
+  if (state.perm === "granted") { pl.textContent = "فعال ✓"; pl.className = "pill ok"; }
+  else if (state.perm === "denied") { pl.textContent = "مسدود"; pl.className = "pill bad"; }
+  else { pl.textContent = "نیاز به اجازه"; pl.className = "pill warn"; }
+  const pw = $("pillWake");
+  if (!("wakeLock" in navigator)) { pw.textContent = "پشتیبانی نمی‌شود"; pw.className = "pill"; }
+  else if (state.wake) { pw.textContent = "فعال ✓"; pw.className = "pill ok"; }
+  else { pw.textContent = "اختیاری"; pw.className = "pill"; }
+  const help = $("gateHelp");
+  if (state.perm === "denied") { help.className = "msg"; help.innerHTML = permHelp(1); }
+  else if (!window.isSecureContext) {
+    help.className = "msg";
+    help.innerHTML = "⚠️ این صفحه روی آدرس ناامن (مثل content:// یا file://) باز شده و مرورگر ممکن است موقعیت را مسدود کند. فایل را روی یک آدرس HTTPS بگذارید یا موقعیت را روی نقشه انتخاب کنید.";
+  } else help.className = "msg hidden";
+}
+const showGate = () => { updateGate(); $("gate").classList.remove("hidden"); };
+const hideGate = () => $("gate").classList.add("hidden");
+
+async function queryPerm() {
+  try {
+    const st = await navigator.permissions.query({ name: "geolocation" });
+    state.perm = st.state;
+    st.onchange = () => {
+      state.perm = st.state;
+      updateGate();
+      if (st.state === "granted" && state.firstFix) startTracking();
+    };
+  } catch (e) { state.perm = "unknown"; }
+  updateGate();
+}
+async function acquireWake() {
+  state.wakeWanted = true;
+  try {
+    if ("wakeLock" in navigator && !state.wake) {
+      state.wake = await navigator.wakeLock.request("screen");
+      state.wake.addEventListener("release", () => { state.wake = null; updateGate(); });
+    }
+  } catch (e) { /* اختیاری است */ }
+  updateGate();
+}
+function stopTracking() {
+  if (state.watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(state.watchId);
+  state.watchId = null;
+}
+function startTracking() {
+  stopTracking();
+  setPicking(false);
+  state.firstFix = true;
+  state.manual = false;
+  setFollow(true);
+  setMsg("");
+  if (!("geolocation" in navigator)) return geoFail(0);
+  if (!state.user) $("title").textContent = "در حال یافتن موقعیت…";
+  state.watchId = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  updateMode();
+}
+function onPos(p) {
+  state.perm = "granted";
+  updateGate();
+  hideGate();
+  const pos = [p.coords.latitude, p.coords.longitude];
+  if (state.firstFix) { state.firstFix = false; updateMode(); setUser(pos, false); return; }
+  moveUser(pos);
+}
+function onPosErr(err) {
+  if (err.code === 1) { state.perm = "denied"; stopTracking(); if (state.user) setFollow(false); updateMode(); }
+  if (state.user && err.code !== 1) return;
+  geoFail(err.code);
+}
+// حالت انتخاب: پنل و دکمه‌ها پنهان می‌شوند تا کل نقشه دیده شود
+function setPicking(on) {
+  state.pickMode = on;
+  document.body.classList.toggle("picking", on);
+  if (state.fit) state.fit();
+}
+function startPick() {
+  hideGate();
+  setMsg("");
+  setPicking(true);
+}
+function geoFail(code) {
+  if (!state.user) { $("title").textContent = "موقعیت مشخص نیست"; setStatus(""); }
+  let h = permHelp(code);
+  if (!window.isSecureContext) h += "<br>⚠️ این صفحه روی آدرس ناامن باز شده (مثل content:// یا file://) و مرورگر ممکن است موقعیت را مسدود کند. فایل را روی HTTPS بگذارید.";
+  if (!$("gate").classList.contains("hidden")) { updateGate(); const g = $("gateHelp"); g.className = "msg"; g.innerHTML = h; return; }
+  h += '<div class="act"><button class="btn primary" id="retryBtn">تلاش دوباره</button><button class="btn ghost" id="pickBtn">انتخاب روی نقشه</button></div>';
+  setMsg(h);
+  $("retryBtn").onclick = startTracking;
+  $("pickBtn").onclick = startPick;
+}
+
+/* ============ تماس با API نشان ============ */
+class ApiError extends Error { constructor(kind, status, detail) { super(kind); this.kind = kind; this.status = status; this.detail = detail; } }
+
+async function fetchRoute(origin, dest) {
+  const proxyReady = PROXY_URL && !PROXY_URL.includes("YOUR-WORKER");
+  if (!proxyReady && !NESHAN_SERVICE_KEY) throw new ApiError("config");
+  const q = `type=car&origin=${origin[0]},${origin[1]}&destination=${dest[0]},${dest[1]}&alternative=false`;
+  const url = proxyReady ? `${PROXY_URL}${PROXY_URL.includes("?") ? "&" : "?"}${q}` : `https://api.neshan.org/v4/direction?${q}`;
+  const headers = proxyReady ? {} : { "Api-Key": NESHAN_SERVICE_KEY };
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(url, { headers, signal: ctrl.signal });
+  } catch (e) {
+    throw new ApiError(e.name === "AbortError" ? "timeout" : "network");
+  } finally { clearTimeout(to); }
+  if (!res.ok) {
+    let detail = "";
+    try { const j = await res.json(); detail = (j && (j.message || j.status)) || ""; } catch (e) {}
+    throw new ApiError("http", res.status, String(detail));
+  }
+  let json;
+  try { json = await res.json(); } catch { throw new ApiError("badjson"); }
+  const route = json && Array.isArray(json.routes) ? json.routes[0] : null;
+  if (!route) throw new ApiError("noroute", 200, json && (json.message || json.status));
+  return route;
+}
+
+// خروجی: لیست بخش‌ها { pts, kmh, lenIn, name }
+function routeToSegments(route, center) {
+  const segs = [];
+  const legs = Array.isArray(route.legs) ? route.legs : [];
+  for (const leg of legs) {
+    const steps = Array.isArray(leg && leg.steps) ? leg.steps : [];
+    for (const st of steps) {
+      const dist = num(st && st.distance && st.distance.value);
+      const dur = num(st && st.duration && st.duration.value);
+      const name = st && typeof st.name === "string" ? st.name.trim() : "";
+      const pts = decodePolyline(st && st.polyline);
+      if (pts.length < 2) continue;
+      const inside = [];
+      let cur = [], lenIn = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
+        if (haversine(center, mid) <= state.radius) {
+          if (!cur.length) cur.push(pts[i]);
+          cur.push(pts[i + 1]);
+          lenIn += haversine(pts[i], pts[i + 1]);
+        } else if (cur.length) { inside.push(cur); cur = []; }
+      }
+      if (cur.length) inside.push(cur);
+      if (!inside.length) continue;
+      const valid = dist > MIN_STEP_M && dur > 0;
+      const kmh = valid ? (dist / dur) * 3.6 : NaN;
+      for (const part of inside) segs.push({ pts: part, kmh, lenIn: lenIn / inside.length, name });
+    }
+  }
+  return segs;
+}
+
+/* ============ رفرش و محاسبه ============ */
+async function refresh() {
+  if (!state.user) return;
+  if (state.busy) { state.pending = true; return; }
+  await doRefresh();
+  if (state.pending) { state.pending = false; refresh(); }
+}
+async function doRefresh() {
+  if (!state.user || state.busy) return;
+  setBusy(true);
+  setMsg("");
+  const center = state.user.slice();
+  state.lastPos = center;
+  state.lastRefreshAt = Date.now();
+  $("title").textContent = "در حال بررسی ترافیک…";
+
+  const N = sampleCount(state.radius);
+  const targets = [];
+  for (let i = 0; i < N; i++) targets.push(destinationPoint(center[0], center[1], (360 / N) * i, state.radius * 1.15));
+
+  const results = await Promise.allSettled(targets.map(t => fetchRoute(center, t)));
+  const ok = results.filter(r => r.status === "fulfilled");
+  const fails = results.filter(r => r.status === "rejected").map(r => r.reason);
+
+  state.layer.clearLayers();
+
+  if (!ok.length) {
+    state.heavy = []; state.mid = []; state.heavyState = "error"; renderHeavy();
+    showFailure(fails[0]);
+    setBusy(false);
+    schedule(isRate(fails[0]) ? 30 : REFRESH_SEC);
+    return;
+  }
+
+  let totalLen = 0, totalTime = 0;
+  const byClass = { ok: 0, mid: 0, bad: 0 };
+  const groups = { bad: new Map(), mid: new Map() };
+
+  for (const r of ok) {
+    const segs = routeToSegments(r.value, center);
+    const perRoute = { bad: new Map(), mid: new Map() };
+    for (const s of segs) {
+      const hasSpeed = isFinite(s.kmh);
+      const cls = hasSpeed ? classify(s.kmh) : "none";
+      if (hasSpeed) L.polyline(s.pts, { color: "#ffffff", weight: 10, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }).addTo(state.layer);
+      L.polyline(s.pts, { color: COLORS[cls], weight: hasSpeed ? 6 : 3, opacity: hasSpeed ? 1 : 0.5, lineCap: "round", lineJoin: "round", interactive: false }).addTo(state.layer);
+      if (hasSpeed && s.lenIn > 0) {
+        totalLen += s.lenIn; totalTime += s.lenIn / (s.kmh / 3.6);
+        byClass[cls] += s.lenIn;
+        if ((cls === "bad" || cls === "mid") && s.name) {
+          const m = perRoute[cls];
+          const e = m.get(s.name) || { len: 0, kmh: Infinity, pts: [] };
+          e.len += s.lenIn; e.kmh = Math.min(e.kmh, s.kmh);
+          for (const p of s.pts) e.pts.push(p);
+          m.set(s.name, e);
+        }
+      }
+    }
+    // مسیرها از یک نقطه شروع می‌شوند و بخش‌های اول مشترک است؛ پس بیشینه را نگه می‌داریم، نه جمع
+    for (const cls of ["bad", "mid"]) {
+      for (const [name, e] of perRoute[cls]) {
+        const g = groups[cls].get(name);
+        if (!g) groups[cls].set(name, { name, len: e.len, kmh: e.kmh, pts: e.pts.slice() });
+        else { g.len = Math.max(g.len, e.len); g.kmh = Math.min(g.kmh, e.kmh); for (const p of e.pts) g.pts.push(p); }
+      }
+    }
+  }
+  state.heavy = [...groups.bad.values()].filter(h => h.len >= HEAVY_MIN_LEN_M);
+  const heavyNames = new Set(state.heavy.map(h => h.name));
+  state.mid = [...groups.mid.values()].filter(h => h.len >= MID_MIN_LEN_M && !heavyNames.has(h.name));
+  state.heavyState = "ok";
+  renderHeavy();
+
+  if (totalLen <= 0) {
+    $("title").textContent = "داده‌ای برای این محدوده نیست";
+    setStatus("");
+    setMsg("مسیری داخل شعاع انتخاب‌شده پیدا نشد. موقعیت یا شعاع دیگری را امتحان کنید.", true);
+    setPercents(0, 0, 0, 0);
+    setBusy(false); schedule(REFRESH_SEC);
+    return;
+  }
+
+  const avg = (totalLen / totalTime) * 3.6;
+  const pOk = byClass.ok / totalLen * 100, pMid = byClass.mid / totalLen * 100, pBad = byClass.bad / totalLen * 100;
+  const cls = classify(avg);
+  $("title").textContent = cls === "ok" ? "ترافیک روان" : cls === "mid" ? "ترافیک نیمه‌سنگین" : "ترافیک سنگین";
+  setStatus(cls);
+  setPercents(pOk, pMid, pBad, avg);
+
+  const now = new Date().toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
+  $("stamp").textContent = `به‌روزرسانی ${now} · ${faNum(ok.length)} از ${faNum(N)} مسیر`;
+  if (fails.some(isRate)) setMsg("تعداد درخواست‌ها به حد مجاز رسید؛ نتیجه ناقص است و ۳۰ ثانیه بعد دوباره تلاش می‌شود.", true);
+  setBusy(false);
+  schedule(fails.some(isRate) ? 30 : REFRESH_SEC);
+}
+
+/* ============ لیست آدرس‌های پرترافیک ============ */
+function minDist(from, pts) {
+  let m = Infinity;
+  for (const p of pts) { const d = haversine(from, p); if (d < m) m = d; }
+  return m;
+}
+function zoomTo(pts) { setFollow(false); state.map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 17 }); }
+function renderHeavy() {
+  const hl = $("heavyList"), ml = $("midList"), hc = $("heavyCount"), mc = $("midCount");
+  hl.textContent = ""; ml.textContent = "";
+  hc.classList.add("hidden"); mc.classList.add("hidden");
+  $("midBox").classList.add("hidden");
+  const note = (list, txt, good) => {
+    const e = document.createElement("li");
+    e.className = "empty" + (good ? " good" : "");
+    if (good) e.innerHTML = '<span class="ico"><svg class="ic"><use href="#i-check"/></svg></span>';
+    const t = document.createElement("span"); t.textContent = txt; e.appendChild(t);
+    list.appendChild(e);
+  };
+  if (!state.user) return note(hl, "بعد از مشخص‌شدن موقعیت، اینجا نمایش داده می‌شود.");
+  if (state.heavyState === "error") return note(hl, "دریافت اطلاعات ترافیک ناموفق بود.");
+  if (state.heavyState !== "ok") return note(hl, "در حال بررسی…");
+
+  // --- ترافیک سنگین (کارت‌های قرمز) ---
+  if (!state.heavy.length) note(hl, "ترافیک سنگینی در این شعاع دیده نشد.", true);
+  else {
+    const items = state.heavy.map(h => ({ h, d: minDist(state.user, h.pts) })).sort((a, b) => a.d - b.d);
+    hc.textContent = faNum(items.length) + " مورد";
+    hc.classList.remove("hidden");
+    for (const { h, d } of items.slice(0, 10)) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.innerHTML = '<span class="ico"><svg class="ic"><use href="#i-road"/></svg></span><div><div class="nm"></div><div class="sub"></div></div><div class="dist"><b></b><small>تا شما</small></div>';
+      b.querySelector(".nm").textContent = h.name;
+      b.querySelector(".sub").textContent = `حدود ${fmtDist(h.len)} · ${faNum(Math.round(h.kmh))} کم/س`;
+      b.querySelector(".dist b").textContent = fmtDist(d);
+      b.onclick = () => zoomTo(h.pts);
+      li.appendChild(b); hl.appendChild(li);
+    }
+  }
+
+  // --- ترافیک نیمه‌سنگین (لیست متنی) ---
+  $("midBox").classList.remove("hidden");
+  if (!state.mid.length) { note(ml, "معبر نیمه‌سنگینی دیده نشد."); return; }
+  const mitems = state.mid.map(h => ({ h, d: minDist(state.user, h.pts) })).sort((a, b) => a.d - b.d);
+  mc.textContent = faNum(mitems.length) + " مورد";
+  mc.classList.remove("hidden");
+  const LIMIT = 5;
+  const shown = state.showAllMid ? mitems : mitems.slice(0, LIMIT);
+  for (const { h, d } of shown) {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.innerHTML = '<div><div class="nm"></div><div class="sub"></div></div><span class="d"></span>';
+    b.querySelector(".nm").textContent = h.name;
+    b.querySelector(".sub").textContent = `حدود ${fmtDist(h.len)} · ${faNum(Math.round(h.kmh))} کم/س`;
+    b.querySelector(".d").textContent = fmtDist(d);
+    b.onclick = () => zoomTo(h.pts);
+    li.appendChild(b); ml.appendChild(li);
+  }
+  if (mitems.length > LIMIT) {
+    const li = document.createElement("li"); li.className = "more";
+    const b = document.createElement("button");
+    b.textContent = state.showAllMid ? "نمایش کمتر" : `نمایش همه (${faNum(mitems.length)})`;
+    b.onclick = () => { state.showAllMid = !state.showAllMid; renderHeavy(); };
+    li.appendChild(b); ml.appendChild(li);
+  }
+}
+
+function setPercents(ok, mid, bad) {
+  $("bOk").style.width = ok + "%"; $("bMid").style.width = mid + "%"; $("bBad").style.width = bad + "%";
+  $("pOk").textContent = faNum(Math.round(ok)) + "٪";
+  $("pMid").textContent = faNum(Math.round(mid)) + "٪";
+  $("pBad").textContent = faNum(Math.round(bad)) + "٪";
+  if (!(ok || mid || bad)) $("stamp").textContent = "";
+}
+
+const isRate = e => !!e && [429, 481, 482].includes(e.status);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function showFailure(e) {
+  $("title").textContent = "دریافت ترافیک ناموفق بود";
+  setStatus("");
+  setPercents(0, 0, 0, 0);
+  let m;
+  if (!e) m = "خطای ناشناخته.";
+  else if (e.kind === "config") m = "<b>تنظیم ناقص است.</b> آدرس Worker را در فایل <code>index.html</code> جلوی <code>PROXY_URL</code> بنویسید.";
+  else if (e.kind === "network") m = "اتصال به سرور نشان برقرار نشد. اگر اینترنت وصل است، احتمالاً مرورگر تماس مستقیم را مسدود کرده (CORS). فایل <code>worker.js</code> را روی Cloudflare Workers بگذارید و آدرسش را در <code>PROXY_URL</code> بنویسید.";
+  else if (e.kind === "timeout") m = "پاسخ سرور نشان دیر رسید. دوباره تلاش کنید.";
+  else if (e.kind === "badjson") m = "پاسخ سرور قابل خواندن نبود.";
+  else if (e.kind === "noroute") m = "مسیری پیدا نشد." + (e.detail ? " (" + e.detail + ")" : "");
+  else if (e.status === 483 || e.status === 484 || e.status === 485) m = "<b>کلید برای سرویس مسیریابی مجاز نیست (کد " + faNum(e.status) + ").</b> در پنل نشان، برای کلید سرویس «مسیریابی با در نظر گرفتن ترافیک + تخمین زمان رسیدن» را فعال کنید و محدودیت دامنه/IP کلید را بررسی کنید.";
+  else if (e.status === 480) m = "کلید سرویس پیدا نشد یا نامعتبر است.";
+  else if (e.status === 401 || e.status === 403) m = "کلید سرویس نامعتبر است یا به سرویس مسیریابی دسترسی ندارد.";
+  else if (isRate(e)) m = "تعداد درخواست‌ها به حد مجاز رسید. ۳۰ ثانیه بعد دوباره تلاش می‌شود.";
+  else if (e.status === 400) m = "مختصات نامعتبر است.";
+  else m = "خطای سرور نشان (کد " + faNum(e.status || 0) + ").";
+  if (e && e.detail) m += '<br><code>' + esc(e.detail) + '</code>';
+  setMsg(m);
+}
+
+function schedule(sec) {
+  clearTimeout(state.timer);
+  state.timer = setTimeout(() => {
+    if (document.visibilityState === "visible") refresh();
+    else schedule(sec);
+  }, sec * 1000);
+}
+
+/* ============ شعاع بررسی ============ */
+function parseKm(txt) {
+  const fa = "۰۱۲۳۴۵۶۷۸۹", ar = "٠١٢٣٤٥٦٧٨٩";
+  const t = String(txt).trim().replace(/[۰-۹]/g, d => fa.indexOf(d)).replace(/[٠-٩]/g, d => ar.indexOf(d)).replace(/[٫,،]/g, ".");
+  const v = parseFloat(t);
+  return isFinite(v) ? v : NaN;
+}
+function updateChips(custom) {
+  const isPreset = [1000, 2000, 3000].includes(state.radius);
+  document.querySelectorAll("#chips button").forEach(b => {
+    const r = b.dataset.r;
+    b.setAttribute("aria-pressed", String(r === "custom" ? (custom || !isPreset) : (!custom && +r === state.radius)));
+  });
+}
+function updateRadiusHint() {
+  $("rhintTitle").textContent = "محدوده بررسی: شعاع " + fmtDist(state.radius) + " دور شما";
+}
+function setRadius(m) {
+  m = Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, Math.round(m)));
+  state.radius = m;
+  updateRadiusHint();
+  try { localStorage.setItem("radiusM", String(m)); } catch (e) {}
+  if (state.circle) {
+    state.circle.setRadius(m);
+    fitCircle();
+    refresh();
+  }
+}
+function initRadius() {
+  try { const v = parseFloat(localStorage.getItem("radiusM")); if (isFinite(v)) state.radius = Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, v)); } catch (e) {}
+  updateChips(false);
+  updateRadiusHint();
+  if (![1000, 2000, 3000].includes(state.radius)) {
+    $("customBox").classList.remove("hidden");
+    $("customKm").value = String(+(state.radius / 1000).toFixed(2));
+  }
+  document.querySelectorAll("#chips button").forEach(b => b.onclick = () => {
+    if (b.dataset.r === "custom") {
+      $("customBox").classList.remove("hidden");
+      updateChips(true);
+      $("customKm").focus();
+    } else {
+      $("customBox").classList.add("hidden");
+      setRadius(+b.dataset.r);
+      updateChips(false);
+    }
+  });
+  const apply = () => {
+    const km = parseKm($("customKm").value);
+    if (!isFinite(km) || km < MIN_RADIUS_M / 1000 || km > MAX_RADIUS_M / 1000) { setMsg("شعاع باید عددی بین ۰٫۳ تا ۵ کیلومتر باشد."); return; }
+    setMsg("");
+    setRadius(km * 1000);
+    updateChips(true);
+  };
+  $("customApply").onclick = apply;
+  $("customKm").addEventListener("keydown", e => { if (e.key === "Enter") apply(); });
+}
+
+/* ============ شروع ============ */
+$("btnLocate").onclick = () => {
+  acquireWake();
+  if (state.watchId !== null && !state.firstFix && state.user) { setFollow(true); state.map.setView(state.user, Math.max(state.map.getZoom(), 14), { animate: true }); }
+  else startTracking();
+};
+$("btnPick").onclick = startPick;
+$("pickCancel").onclick = () => { setPicking(false); if (state.user) fitCircle(); };
+$("btnRefresh").onclick = refresh;
+$("btnFold").onclick = () => $("sheet").classList.toggle("compact");
+$("gateGo").onclick = () => { acquireWake(); startTracking(); };
+$("gateSkip").onclick = startPick;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (state.wakeWanted && !state.wake) acquireWake();
+  if (state.user && !state.busy) refresh();
+});
+
+(async function boot() {
+  initRadius();
+  initMap();
+  renderHeavy();
+  updateMode();
+  await queryPerm();
+  if (state.perm === "granted") { acquireWake(); startTracking(); }
+  else showGate();
+})();
+</script>
+</body>
+</html>
